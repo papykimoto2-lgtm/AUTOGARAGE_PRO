@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src __SUPA_ORIGIN__; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<title>Espace client</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:#f3f5f9;color:#1b2430}
+header{background:var(--c,#f97316);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+header b{font-size:17px}header small{opacity:.9}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:0 0 12px;box-shadow:0 1px 3px #0001}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+input{width:100%;padding:12px;border:1px solid #cbd3df;border-radius:8px;font-size:16px}
+button{background:var(--c,#f97316);color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;min-height:44px}
+button.sec{background:#e8ecf3;color:#1b2430}button[disabled]{opacity:.6}
+.err{color:#b91c1c;font-size:14px;margin-top:10px;min-height:20px}
+nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}nav button{background:#e8ecf3;color:#1b2430;white-space:nowrap}nav button.on{background:var(--c,#f97316);color:#fff}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #eef1f6}.row:first-child{border-top:0}
+.row small{color:#5b6677;display:block}.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#e8ecf3;white-space:nowrap}
+.ok{background:#dcfce7;color:#166534}.warn{background:#fef3c7;color:#92400e}.bad{background:#fee2e2;color:#991b1b}
+h2{font-size:16px;margin:0 0 6px}.muted{color:#5b6677;font-size:13px}.hide{display:none}
+</style>
+</head>
+<body>
+<header><div><b id="gname">Espace client</b><br><small id="gsub"></small></div><button class="sec hide" id="out" type="button">Quitter</button></header>
+<main>
+<section id="login" class="card">
+  <h2>Connexion</h2>
+  <p class="muted">Saisissez votre téléphone, e-mail ou plaque, et le code remis par le garage.</p>
+  <form id="f" autocomplete="off">
+    <label for="ident">Téléphone, e-mail ou plaque</label><input id="ident" maxlength="80" required autocomplete="username">
+    <label for="code">Code d'accès</label><input id="code" type="password" maxlength="64" required autocomplete="current-password">
+    <p class="err" id="err" role="alert"></p>
+    <button id="go" type="submit">Se connecter</button>
+  </form>
+</section>
+<section id="app" class="hide">
+  <div class="card"><h2 id="hello"></h2><div class="muted" id="kpi"></div></div>
+  <nav id="tabs"></nav>
+  <div id="view"></div>
+</section>
+</main>
+<script>
+(function(){'use strict';
+var CFG=/*__CFG__*/{"nom":"","tel":"","adresse":"","couleur":"#f97316","url":"","key":""}/*__END__*/;
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function money(n){n=Number(n)||0;return n.toLocaleString('fr-FR')+' FCFA'}
+function dt(s){if(!s)return '—';var d=new Date(s);return isNaN(d)?esc(s):d.toLocaleDateString('fr-FR')}
+var color=/^#[0-9a-fA-F]{6}$/.test(CFG.couleur)?CFG.couleur:'#f97316';
+document.documentElement.style.setProperty('--c',color);
+$('gname').textContent=CFG.nom||'Espace client';$('gsub').textContent=[CFG.tel,CFG.adresse].filter(Boolean).join(' · ');
+if(CFG.nom)document.title='Espace client — '+CFG.nom;
+var OPS={vidange:'Vidange',filtre_air:'Filtre à air',filtre_hab:'Filtre habitacle',freins:'Freins',liq_frein:'Liquide de frein',pneus:'Pneus',courroie:'Courroie',batterie:'Batterie',clim:'Climatisation',revision:'Révision'};
+var ST={'Payée':'ok','Terminé':'ok','Livré':'ok','fait':'ok','Partiel':'warn','En attente':'warn','En cours':'warn','planifie':'warn'};
+var data=null,tab='veh';
+function rpc(ident,code){
+  return fetch(CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/portail_connexion',{method:'POST',headers:{'Content-Type':'application/json',apikey:CFG.key,Authorization:'Bearer '+CFG.key},body:JSON.stringify({p_ident:ident,p_code:code}),cache:'no-store'})
+   .then(function(r){if(!r.ok)throw new Error('http');return r.json()});
+}
+var MSG={identifiants:'Identifiants incorrects.',bloque:'Trop d\'essais. Réessayez dans 15 minutes.',invalide:'Saisie invalide (code : 8 caractères minimum).'};
+$('f').addEventListener('submit',function(e){
+  e.preventDefault();$('err').textContent='';$('go').disabled=true;
+  rpc($('ident').value.trim(),$('code').value).then(function(r){
+    if(!r||!r.ok){$('err').textContent=MSG[r&&r.erreur]||'Connexion impossible.';return}
+    data=r;$('code').value='';show();
+  }).catch(function(){$('err').textContent='Service indisponible. Réessayez.'}).then(function(){$('go').disabled=false});
+});
+$('out').addEventListener('click',function(){data=null;$('app').classList.add('hide');$('out').classList.add('hide');$('login').classList.remove('hide');$('ident').value=''});
+function show(){
+  $('login').classList.add('hide');$('app').classList.remove('hide');$('out').classList.remove('hide');
+  $('hello').textContent='Bonjour '+(data.client.nom||'');
+  var du=data.factures.reduce(function(s,f){return s+(f.statut==='Payée'?0:Number(f.montant)||0)},0);
+  $('kpi').textContent=data.vehicles.length+' véhicule(s) · '+data.interventions.length+' intervention(s)'+(du>0?' · Factures à régler (montant total) : '+money(du):'');
+  var T=[['veh','Véhicules'],['int','Interventions'],['fac','Factures'],['ent','Entretiens'],['ctc','Contact']];
+  $('tabs').innerHTML=T.map(function(t){return '<button type="button" data-t="'+t[0]+'" class="'+(t[0]===tab?'on':'')+'">'+t[1]+'</button>'}).join('');
+  [].forEach.call($('tabs').children,function(b){b.onclick=function(){tab=b.dataset.t;show()}});
+  var v=$('view');
+  if(tab==='veh')v.innerHTML=data.vehicles.map(vehCard).join('')||empty();
+  else if(tab==='int')v.innerHTML=list(data.interventions,function(i){return row((i.type||'Intervention')+' — '+(i.plaque||''),dt(i.date)+(i.description?' · '+i.description:''),money(i.montant),i.statut)});
+  else if(tab==='fac')v.innerHTML=list(data.factures,function(f){return row('Facture '+f.id,dt(f.date)+(f.mode&&f.mode!=='—'?' · '+f.mode:''),money(f.montant),f.statut)});
+  else if(tab==='ent')v.innerHTML=list(data.entretiens,function(e){return row((e.type||'Entretien')+' — '+(e.plaque||''),dt(e.date)+(e.km?' · '+Number(e.km).toLocaleString('fr-FR')+' km':''),'',e.statut==='planifie'?'Planifié':e.statut)});
+  else v.innerHTML='<div class="card"><h2>'+esc(CFG.nom||'Votre garage')+'</h2><p>'+esc(CFG.adresse||'')+'</p>'+(/^[+0-9 ()-]{6,20}$/.test(CFG.tel||'')?'<p><a href="tel:'+esc(CFG.tel.replace(/[^+0-9]/g,''))+'">📞 '+esc(CFG.tel)+'</a></p><p><a href="https://wa.me/'+esc(CFG.tel.replace(/\D/g,''))+'" rel="noopener noreferrer">💬 WhatsApp</a></p>':'')+'</div>';
+}
+function empty(){return '<div class="card muted">Aucune donnée.</div>'}
+function row(t,sub,right,st){return '<div class="row"><div><b>'+esc(t)+'</b><small>'+esc(sub)+'</small></div><div style="text-align:right">'+(right?'<b>'+esc(right)+'</b><br>':'')+(st?'<span class="tag '+(ST[st]||'')+'">'+esc(st)+'</span>':'')+'</div></div>'}
+function list(a,f){return a.length?'<div class="card">'+a.map(f).join('')+'</div>':empty()}
+function vehCard(v){
+  var es=(v.carnet&&Array.isArray(v.carnet.entries)?v.carnet.entries:[]).slice().sort(function(a,b){return String(b.date).localeCompare(String(a.date))}).slice(0,8);
+  return '<div class="card"><h2>'+esc((v.marque||'')+' '+(v.modele||''))+' <span class="tag">'+esc(v.plaque||'')+'</span></h2><div class="muted">'+[v.annee,v.carbu,v.couleur,v.km?Number(v.km).toLocaleString('fr-FR')+' km':''].filter(Boolean).map(esc).join(' · ')+'</div>'+
+   (es.length?'<h2 style="margin-top:12px">📘 Carnet d\'entretien</h2>'+es.map(function(e){return row(OPS[e.op]||e.op||'Entretien',dt(e.date)+(e.km?' · '+Number(e.km).toLocaleString('fr-FR')+' km':'')+(e.detail?' · '+e.detail:''),e.montant?money(e.montant):'','')}).join(''):'')+'</div>';
+}
+})();
+</script>
+</body>
+</html>
